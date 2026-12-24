@@ -468,8 +468,9 @@
   const note = text => text ? '<div class="talk"><div class="tk-note">' + T.face('tk-av') + '<div><b>A note from ' + e(T.advisor.name) + '</b>' + e(text) + '</div></div></div>' : '';
   const NAME = T.subtitle;   // the trip's name on this page
   // Where the partner agency's logo goes on a co-branded proposal. With no logo file it is an empty slot that says so.
-  const AGENCY = { logo: '', name: 'Co-branding' };
-  const agency = () => AGENCY.logo ? '<span class="agency"><img src="' + AGENCY.logo + '" alt="' + e(AGENCY.name) + '"></span>' : '<span class="agency slot">' + e(AGENCY.name) + '</span>';
+  // The partner here is Fora, shown as a name in our type until their logo file is added (logo: 'images/fora.png').
+  const AGENCY = { logo: '', name: 'Fora', wordmark: true };
+  const agency = () => AGENCY.logo ? '<span class="agency"><img src="' + AGENCY.logo + '" alt="' + e(AGENCY.name) + '"></span>' : '<span class="agency' + (AGENCY.wordmark ? '' : ' slot') + '">' + e(AGENCY.name) + '</span>';
   // A photo show with a Ken Burns effect: each photo zooms slowly (in, then the next one out) with a small sideways move, and cross-fades into the next.
   // slides: [{ photo, pos: where it is cropped ("50% 18%"), name: a place shown in the corner }]
   // Photos whose subject is not in the middle: where to look, from left (0%) to right (100%). The tall left half is cropped around it.
