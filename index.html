@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Itineraries 2.0 mockup</title>
+<meta name="claude:search" content="A sample travel proposal page for a trip to Morocco, in the Atelier design. It has a cover, a note from the travel designer, an overview with a route map, the hotels, a day-by-day programme, the price and the booking terms. The left half shows moving photos, the map or a hotel film while the text scrolls on the right. Also called a trip proposal, itinerary proposal or proposal mockup.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  /* Layout idea: the left half stays put and the words scroll on the right. The left shows the trip's photos through the
+     cover and the note, the route map through the overview, each hotel's own photos through the hotels, then one photo per day. */
+  :root {
+    --paper: #ffffff;
+    --ink: #24262a;
+    --muted: #7a756c;
+    --line: #e7e2d9;
+    --wash: #f7f4ee;
+    /* the subsidiary's main colour: everything coloured on the page comes from this one value */
+    --brand: #a9793a;
+    --brand-strong: color-mix(in srgb, var(--brand) 82%, #000);   /* dark enough for white text on it */
+    --on-brand: #ffffff;
+    --band: var(--brand-strong);                                   /* full-width coloured sections, as the booklet's contacts band */
+    --on-band: #ffffff;
+    --display: "Jost", "Century Gothic", "Segoe UI", sans-serif;
+    --body: "EB Garamond", Georgia, "Times New Roman", serif;
+    --stage: 46vw;
+    --bar: rgba(255,255,255,.96);
+    --soft: #4a4a48;
+    --logo-filter: brightness(0);
+    /* the map is styled as in the arrival booklet: its light grey and dark base maps, pins and route in the brand colour, white numbers */
+    --map-pin: var(--brand);
+    --map-pin-text: #ffffff;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #14151a;
+    --ink: #ece8e0;
+    --muted: #9b968c;
+    --line: #2d2f36;
+    --wash: #1c1e24;
+    --brand: #c99a57;
+    --brand-strong: var(--brand);
+    --on-brand: #14151a;
+    --band: color-mix(in srgb, var(--brand) 16%, var(--paper));
+    --on-band: var(--ink);
+    --bar: rgba(20,21,26,.94);
+    --soft: #c9c4ba;
+    --logo-filter: none;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 19px/1.6 var(--body); }
+  img { max-width: 100%; display: block; }
+  a { color: inherit; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 500; margin: 0; text-wrap: balance; }
+
+  /* the fixed left half */
+  .stage { position: fixed; inset: 0 auto 0 0; width: var(--stage); background: #1b1a18; overflow: hidden; }
+  .stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s ease; }
+  .stage > img.on { opacity: 1; }
+  .stage .kb { opacity: 0; visibility: hidden; transition: opacity .4s ease, visibility 0s .4s; }
+  .stage .kb.on { opacity: 1; visibility: visible; transition: opacity .4s ease; }
+  /* only the photo show on screen moves (its place names pause with it), and only its photos are kept ready by the browser */
+  .stage .kb:not(.on) img, .stage .kb:not(.on) .kb-name { animation-play-state: paused; will-change: auto; }
+  /* Photos on the left half move with a Ken Burns effect: a slow zoom with a small sideways move, towards the photo's subject.
+     A photo whose subject sits off-centre names where to look (--px, --py); the crop of the tall left half is made around it.
+     Only transform and opacity are animated, which the browser can do smoothly without redrawing the photo.
+     --k stretches or shrinks every moving photo's timing at once (1 = as designed, 2 = twice as slow). */
+  .kb img, .stage > img { object-position: var(--px, 50%) var(--py, 50%); transform-origin: var(--px, 50%) var(--py, 50%); }
+  @keyframes drift { from { transform: scale(1); } to { transform: scale(1.1) translate3d(1%, 0, 0); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .stage > img.on, .stage > img.out { animation: drift calc(12s * var(--k, 1)) ease-in-out infinite alternate; }
+    .stage > img.out { animation-play-state: paused; }   /* the photo being left holds still while it fades out */
+  }
+  .kb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .stage .kb-name { top: auto; right: 40px; bottom: 36px; }
+  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.5) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 70%, rgba(0,0,0,.35) 100%); transition: opacity .5s ease; }
+  .stage.is-map::after { opacity: 0; }
+  .stage-text { position: absolute; z-index: 1; left: 44px; right: 44px; top: 44px; color: #fff; transition: opacity .4s ease; }
+  .stage-eyebrow { font: 500 13px/1.3 var(--display); letter-spacing: .16em; text-transform: uppercase; display: flex; align-items: center; gap: 12px; }
+  .stage-eyebrow::before { content: ""; width: 28px; height: 2px; background: var(--brand); }
+  .stage-title { font: 500 clamp(34px, 4vw, 60px)/1.05 var(--display); margin-top: 14px; }
+  .stage-sub { font-style: italic; font-size: 21px; margin-top: 10px; opacity: .92; }
+  .stage-foot { position: absolute; z-index: 1; left: 44px; bottom: 36px; color: #fff; font: 500 12px var(--display); letter-spacing: .14em; text-transform: uppercase; opacity: .85; transition: opacity .4s ease; }
+  .stage.is-map .stage-text, .stage.is-map .stage-foot, .stage-text.empty { opacity: 0; }
+
+  /* the map takes the left half through the overview */
+  .stage-map { position: absolute; inset: 0; z-index: 2; opacity: 0; visibility: hidden; transition: opacity .6s ease, visibility 0s .6s; }
+  .stage.is-map .stage-map { opacity: 1; visibility: visible; transition: opacity .6s ease; }
+  .stage-map .tripmap, .stage-map .lmap { height: 100%; aspect-ratio: auto; }
+  .stage-map .leaflet-top.leaflet-left { top: calc(108px * var(--z)); left: calc(40px * var(--z)); }
+  .map-head, .legend { position: absolute; z-index: 500; left: 40px; background: var(--paper); color: var(--ink); box-shadow: 0 18px 44px -22px rgba(0,0,0,.45), 0 0 0 1px var(--line); }
+  .map-head { top: 36px; padding: 12px 18px 11px; }
+  .map-head b { display: block; font: 500 12px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--brand); }
+  .map-head span { font: 500 19px/1.2 var(--display); letter-spacing: .01em; }
+  .legend { bottom: 36px; width: min(310px, calc(100% - 80px)); margin: 0; padding: 8px 0; list-style: none; }
+  .legend a { display: grid; grid-template-columns: 26px 1fr auto; gap: 12px; align-items: center; padding: 7px 18px; text-decoration: none; font: 500 15px/1.25 var(--display); }
+  .legend a:hover, .legend a.on { background: var(--wash); }
+  .legend i { font: 600 12px/1 var(--display); font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--map-pin); color: var(--map-pin-text); transition: transform .2s ease; }
+  .legend a.on i { transform: scale(1.2); }
+  .legend small { font: 400 13px var(--display); color: var(--muted); white-space: nowrap; }
+  .lpin.on { transform: scale(1.35); }
+
+  /* the scrolling side */
+  /* Big screens: the page is enlarged in steps, so the text fills the right half instead of sitting in a small column.
+     --z is the enlargement; a step needs the height for it too, so a wide but short screen is not blown up. Widths and heights taken from the screen are divided by it, so the two halves keep their size. */
+  :root { --z: 1; }
+  @media (min-width: 1680px) and (min-height: 800px) { :root { --z: 1.08; } }
+  @media (min-width: 1920px) and (min-height: 900px) { :root { --z: 1.18; } }
+  @media (min-width: 2240px) and (min-height: 1100px) { :root { --z: 1.3; } }
+  @media (min-width: 2560px) and (min-height: 1250px) { :root { --z: 1.4; } }
+  @media (min-width: 3000px) and (min-height: 1500px) { :root { --z: 1.55; } }
+  @media (min-width: 3400px) and (min-height: 1750px) { :root { --z: 1.7; } }
+  .scroll { zoom: var(--z); margin-left: calc(var(--stage) / var(--z)); min-height: calc(100vh / var(--z)); }
+  .stage-text, .stage-foot, .stage .kb-name, .map-head, .legend { zoom: var(--z); }
+
+  /* the cover: the first thing the client sees, laid out as the arrival booklet's */
+  .cover { min-height: calc(100vh / var(--z)); display: grid; place-items: center; text-align: center; padding: 56px clamp(24px, 5vw, 76px); background: var(--wash); border-bottom: 1px solid var(--line); }
+  .cover-in { max-width: 600px; }
+  /* our logo and the agency's side by side, as on a co-branded booklet */
+  .logos { display: flex; align-items: center; justify-content: center; gap: 26px; }
+  .logos i { flex: none; width: 1px; height: 64px; background: var(--muted); opacity: .45; }
+  .agency { font: 500 44px/1 var(--body); letter-spacing: .16em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+  .agency img { height: 62px; width: auto; }
+  .agency.slot { font: 500 12px/1 var(--display); letter-spacing: .2em; color: var(--muted); padding: 22px 24px; border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
+  .cover .logos { margin: 0 auto 44px; }
+  .cover-logo { height: 84px; width: auto; filter: var(--logo-filter); }
+  .cover-kicker { font: 600 12px var(--display); letter-spacing: .32em; text-transform: uppercase; color: var(--brand-strong); margin-bottom: 14px; }
+  .cover h1 { font: italic 500 clamp(40px, 4.1vw, 60px)/1.08 var(--body); color: var(--brand-strong); }
+  .cover-for { font: 400 16px var(--display); color: var(--muted); margin: 18px 0 0; }
+  .cover-facts { display: flex; flex-wrap: wrap; justify-content: center; margin: 36px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .cover-facts li { padding: 14px 22px; }
+  .cover-facts li + li { border-left: 1px solid var(--line); }
+  .cover-facts b { display: block; font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .cover-facts span { font-size: 18px; white-space: nowrap; }
+  .cover .btn { margin-top: 38px; padding: 14px 30px; }
+  .cover-show { display: none; }
+
+  .bar { position: sticky; top: 0; z-index: 5; background: var(--bar); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  .bar-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 28px; }
+  .bar-top #logo { height: 30px; filter: var(--logo-filter); opacity: .85; }
+  .bar .logos { gap: 14px; justify-content: flex-start; }
+  .bar .logos i { height: 24px; }
+  .bar .agency { font-size: 17px; }
+  .bar .agency img { height: 24px; }
+  .bar .agency.slot { font-size: 9.5px; letter-spacing: .16em; padding: 7px 9px; }
+  .bar-actions { display: flex; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; font: 500 12px var(--display); letter-spacing: .1em; text-transform: uppercase; border: 1px solid var(--line); background: var(--paper); color: var(--ink); padding: 9px 14px; border-radius: 999px; cursor: pointer; text-decoration: none; }
+  .btn:hover { border-color: var(--brand-strong); }
+  .btn.solid { background: var(--brand-strong); color: var(--on-brand); border-color: var(--brand-strong); }
+  .btn.solid:hover { filter: brightness(1.08); }
+  .jump { display: flex; gap: 4px; padding: 0 22px 10px; overflow-x: auto; scrollbar-width: none; font: 500 12px var(--display); letter-spacing: .08em; text-transform: uppercase; }
+  .jump a { flex: none; text-decoration: none; padding: 6px 10px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
+  .jump a.num { min-width: 30px; text-align: center; }
+  .jump a.on { background: var(--brand-strong); color: var(--on-brand); }
+  .jump .sep { flex: none; width: 1px; background: var(--line); margin: 4px 6px; }
+
+  section { padding: 72px clamp(24px, 5vw, 76px); border-bottom: 1px solid var(--line); scroll-margin-top: 96px; }
+  .wrap { max-width: 620px; margin: 0 auto; }
+  .kicker { font: 500 12px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--brand); margin-bottom: 14px; }
+  h2 { font-size: 30px; letter-spacing: .02em; line-height: 1.15; margin-bottom: 22px; }
+  h3 { font-size: 17px; letter-spacing: .08em; text-transform: uppercase; }
+  p { margin: 0 0 1em; }
+  .banner { display: none; }
+
+  /* the advisor's note */
+  .note-head { display: grid; grid-template-columns: 132px 1fr; gap: 26px; align-items: center; margin-bottom: 30px; }
+  .portrait { width: 132px; height: 132px; border-radius: 50%; overflow: hidden; background: var(--wash); box-shadow: 0 0 0 1px var(--line), 0 0 0 6px var(--paper), 0 0 0 7px var(--brand); }
+  .portrait img { width: 100%; height: 100%; object-fit: cover; }
+  .note-head .kicker { margin-bottom: 8px; }
+  .note-head h2 { margin: 0; }
+  .note-body p { font-size: 21px; line-height: 1.6; }
+  .note-body .dear { font: 500 19px var(--display); letter-spacing: .01em; margin-bottom: .7em; }
+  .signed { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
+  .sig { display: block; font: italic 500 40px/1 var(--body); color: var(--brand-strong); }
+  .signed small { display: block; margin-top: 8px; font: 400 14px var(--display); letter-spacing: .04em; color: var(--muted); }
+  .reach { display: flex; flex-wrap: wrap; gap: 8px; }
+  .reach .btn { text-transform: none; letter-spacing: .02em; font-size: 13.5px; }
+
+  /* overview */
+  table.brief { width: 100%; border-collapse: collapse; font-size: 17px; }
+  .brief th { font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--ink); }
+  .brief td { vertical-align: top; padding: 14px 12px; border-bottom: 1px solid var(--line); }
+  .brief td:first-child { width: 150px; }
+  .brief .dn { font: 500 14px var(--display); letter-spacing: .06em; text-transform: uppercase; }
+  .brief .dd { color: var(--muted); font-size: 15px; line-height: 1.35; }
+  .brief ul { list-style: none; margin: 0; padding: 0; }
+  /* no clock times: each part of the day is a small label above its lines */
+  .brief li + li { margin-top: 10px; }
+  .brief .pl { display: block; font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .brief li span { display: block; padding: 2px 0; line-height: 1.4; }
+  .brief a.more { font: 500 11px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--brand); text-decoration: none; }
+  .aside-note { background: var(--wash); padding: 20px 22px; margin-top: 30px; font-size: 17px; }
+  .aside-note h3 { margin-bottom: 8px; font-size: 14px; }
+  .inline-map { display: none; }
+
+  /* hotels, all together before the days */
+  .lede { color: var(--muted); margin: -10px 0 30px; }
+  .stay { margin-top: 34px; background: var(--wash); scroll-margin-top: 110px; }
+  .stay:first-of-type { margin-top: 0; }
+  .gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: thin; }
+  .gallery img, .g-film { flex: none; width: 86%; height: 330px; object-fit: cover; scroll-snap-align: start; margin-right: 6px; }
+  .gallery img, .duo img { cursor: zoom-in; }
+  /* a hotel's film is the first thing in its photo strip, and plays there */
+  .g-film { position: relative; background: #1b1a18; }
+  .g-film video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .g-play, .g-big { all: unset; cursor: pointer; position: absolute; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgba(20, 21, 26, .62); backdrop-filter: blur(4px); }
+  .g-play { left: 50%; top: 50%; width: 68px; height: 68px; margin: -34px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); transition: opacity .25s ease; }
+  .g-play svg { width: 26px; height: 26px; margin-left: 3px; }
+  .g-film.playing .g-play { opacity: 0; }
+  .g-film.playing:hover .g-play, .g-film.playing .g-play:focus-visible { opacity: 1; }
+  .g-film.playing .g-play .i-play, .g-film:not(.playing) .g-play .i-pause { display: none; }
+  .g-film.playing .g-play svg { margin-left: 0; }
+  .g-big { right: 12px; top: 12px; width: 38px; height: 38px; }
+  .g-big svg { width: 18px; height: 18px; }
+  .g-play:focus-visible, .g-big:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  /* a photo or the film, enlarged over the page */
+  .lb { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgba(12, 13, 16, .96); color: #fff; overflow: hidden; }
+  .lb[open] { display: grid; grid-template-rows: 1fr auto; }
+  .lb::backdrop { background: rgba(12, 13, 16, .96); }
+  .lb-stage { min-height: 0; display: grid; place-items: center; padding: 56px 72px 8px; }
+  .lb-stage img, .lb-stage video { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+  .lb-stage [hidden] { display: none; }
+  .lb-cap { margin: 0; padding: 10px 20px 20px; text-align: center; font: 400 14px var(--display); letter-spacing: .04em; color: rgba(255, 255, 255, .8); }
+  .lb-cap b { font-weight: 500; color: #fff; }
+  .lb button { all: unset; cursor: pointer; position: absolute; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: rgba(255, 255, 255, .1); }
+  .lb button:hover { background: rgba(255, 255, 255, .22); }
+  .lb button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .lb button[hidden] { display: none; }
+  .lb svg { width: 20px; height: 20px; }
+  .lb .lb-close { top: 14px; right: 14px; }
+  .lb .lb-prev { left: 14px; top: 50%; margin-top: -23px; }
+  .lb .lb-next { right: 14px; top: 50%; margin-top: -23px; }
+  @media (max-width: 620px) { .lb-stage { padding: 64px 8px 4px; } .lb .lb-prev, .lb .lb-next { top: auto; bottom: 64px; margin: 0; } }
+  .stay-body { padding: 24px 26px 26px; }
+  .stay-top { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; }
+  .stay-n { font: 600 13px/1 var(--display); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--map-pin); color: var(--map-pin-text); margin-top: 3px; }
+  .stay-body .kicker { margin-bottom: 4px; }
+  .stay-body h3 { font-size: 22px; letter-spacing: .03em; text-transform: none; }
+  /* the rooms of a stay: one row per room, with its bed and board. An empty field shows a dash. */
+  table.rooms { width: 100%; border-collapse: collapse; margin: 18px 0 16px; font: 400 15px/1.4 var(--display); }
+  .rooms th { font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 0 14px 7px 0; border-bottom: 1px solid var(--ink); }
+  .rooms td { vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
+  .rooms td:first-child { font-weight: 500; font-size: 16px; }
+  .rooms th:nth-child(2) { width: 84px; } .rooms th:nth-child(3) { width: 128px; }
+  .rooms th:last-child, .rooms td:last-child { padding-right: 0; }
+  .rooms .none { color: var(--muted); }
+  .stay-body p { font-size: 18px; margin: 0; }
+  .stay .tk-note { background: var(--paper); }
+  .stay-days { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 18px; font: 400 13px var(--display); color: var(--muted); }
+  .stay-days a { text-decoration: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); }
+  .stay-days a:hover { border-color: var(--brand-strong); }
+
+  /* a day */
+  .dayhead { text-align: center; margin-bottom: 34px; }
+  .dayhead .dn { font: 500 14px var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--brand); }
+  .dayhead h2 { margin: 6px 0 4px; }
+  .dayhead .drive { color: var(--muted); font-style: italic; }
+  .part-h { display: flex; align-items: center; gap: 16px; margin: 36px 0 4px; font: 500 12px/1.4 var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--brand); }
+  .part-h::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .dayhead + .part .part-h { margin-top: 0; }
+  .line { display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 14px 0; align-items: start; }
+  .line + .line { border-top: 1px solid var(--line); }
+  .line .ico { color: var(--brand); margin-top: 4px; }
+  .line .what { font-size: 20px; line-height: 1.35; }
+  .line.x .what { color: var(--muted); }
+  .tag { font: 500 10px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); padding: 2px 7px; border-radius: 3px; margin-left: 8px; vertical-align: 2px; white-space: nowrap; }
+  /* a signature experience: a fine frame on a light tint, its label set into the top edge */
+  .line.signature { position: relative; border: 1px solid var(--brand); background: var(--wash); padding: 30px 24px 24px 18px; margin: 22px 0 8px; }
+  .line.signature + .line { border-top: 0; }
+  .signature-label { position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; background: var(--paper); border: 1px solid var(--brand);
+    font: 500 11px var(--display); letter-spacing: .22em; text-transform: uppercase; color: var(--brand-strong); white-space: nowrap; }
+  .signature-label .ico { color: inherit; margin: 0; }
+  .detail { grid-column: 2; margin-top: 10px; }
+  .detail p { font-size: 18px; color: var(--soft); }
+  .detail .meta { font: 400 13px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  /* the small facts under a booking's name, each with its icon: duration, private or shared, and the optional intensity (a battery with one, two or three bars) */
+  .detail .meta { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .fact { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .fact svg, .line .fact .ico { flex: none; margin: 0; color: var(--brand-strong); }
+  .duo { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; margin-top: 4px; }
+  .duo img { width: 100%; height: 210px; object-fit: cover; }
+  .duo.one { grid-template-columns: 1fr; }
+  .duo.one img { height: 260px; }
+
+  /* advisor notes */
+  :root { --tk-accent: var(--brand); --tk-fill: var(--brand-strong); --tk-on: var(--on-brand); --tk-line: var(--line); --tk-bg: var(--paper); --tk-note: var(--wash); --tk-muted: var(--muted); --tk-text: var(--ink); --tk-font: var(--display); --tk-r: 0px; }
+  .talk { grid-column: 2; font-size: 18px; }
+
+  /* where the night is spent: one small line, which opens into the hotel's full card */
+  .sleep { margin-top: 26px; }
+  .sleep summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 60px 1fr auto; gap: 16px; align-items: center; padding: 10px 16px 10px 10px; background: var(--wash); border: 1px solid transparent; }
+  .sleep summary::-webkit-details-marker { display: none; }
+  .sleep summary:hover, .sleep[open] summary { border-color: var(--brand-strong); }
+  .sleep summary:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+  .sleep summary img { width: 60px; height: 60px; object-fit: cover; }
+  .sleep small { display: flex; align-items: center; gap: 6px; font: 500 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .sleep b { display: block; font: 500 17px/1.3 var(--display); letter-spacing: .01em; }
+  .sleep em { display: block; font: 400 14px/1.4 var(--display); font-style: normal; color: var(--muted); }
+  .sleep .go { display: inline-flex; align-items: center; gap: 6px; font: 500 11px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--brand-strong); white-space: nowrap; }
+  .sleep .go svg { transform: rotate(90deg); transition: transform .2s ease; }
+  .sleep[open] .go svg { transform: rotate(-90deg); }
+  .sleep:not([open]) .when-open, .sleep[open] .when-shut { display: none; }
+  .sleep .stay { margin-top: 0; border: 1px solid var(--brand-strong); border-top: 0; }
+
+  /* price, booking and who we are: each has its own ground so they read as three sections */
+  .head { text-align: center; margin-bottom: 34px; }
+  .head h2 { font-size: 34px; margin: 0; }
+  #price { background: var(--band); color: var(--on-band); border-bottom: 0; }
+  #price .kicker { color: inherit; opacity: .8; }
+  .price-card { background: var(--paper); color: var(--ink); padding: 40px clamp(22px, 4vw, 44px); box-shadow: 0 30px 70px -34px rgba(0,0,0,.55); }
+  .price { text-align: center; padding-bottom: 30px; border-bottom: 1px solid var(--line); }
+  .price .amount { font: 500 58px/1 var(--display); letter-spacing: .01em; color: var(--brand-strong); }
+  .price .basis { color: var(--muted); margin-top: 8px; }
+  .price .valid { font: 500 12px var(--display); letter-spacing: .14em; text-transform: uppercase; margin-top: 18px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; margin-top: 30px; }
+  .cols h3 { font-size: 13px; margin-bottom: 10px; }
+  .cols ul { margin: 0; padding: 0; list-style: none; font-size: 18px; }
+  .cols li { padding: 7px 0; border-bottom: 1px solid var(--line); }
+  #booking { background: var(--wash); }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 34px 190px 1fr; gap: 14px; padding: 16px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .steps li::before { content: counter(s); font: 600 12px/1 var(--display); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-strong); color: var(--on-brand); align-self: start; }
+  .steps b { font: 500 14px var(--display); letter-spacing: .06em; text-transform: uppercase; }
+  .cancel { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 18px; }
+  .cancel td { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .cancel td:last-child { text-align: right; font: 500 15px var(--display); }
+  .contact { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  footer { padding: 30px; text-align: center; font: 400 12px var(--display); letter-spacing: .12em; text-transform: uppercase; background: var(--band); color: var(--on-band); }
+
+  /* review tools, not part of the client's page: see it full screen as a desktop page or as a phone */
+  .viewer { position: fixed; z-index: 1200; right: 14px; bottom: 14px; display: flex; gap: 4px; padding: 5px; border-radius: 999px; background: rgba(20, 21, 26, .92); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+  .viewer button, .phone-view .close { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; font: 500 12px/1 var(--display); letter-spacing: .06em; color: #fff; white-space: nowrap; }
+  .viewer button:hover, .phone-view .close:hover { background: rgba(255, 255, 255, .16); }
+  .viewer button:focus-visible, .phone-view .close:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  .viewer svg { width: 15px; height: 15px; }
+  .viewer [hidden] { display: none; }
+  .viewer .pace { display: inline-flex; align-items: center; margin-left: 4px; padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, .2); }
+  .viewer .pace b { min-width: 104px; text-align: center; font: 500 12px/1 var(--display); letter-spacing: .04em; color: #fff; }
+  .viewer .pace button { padding: 8px 11px; font-size: 15px; }
+  @media (max-width: 700px) { .viewer .pace { display: none; } }
+  .viewer .said { align-self: center; padding: 0 10px 0 6px; font: 400 12px var(--display); color: #f0c9a0; }
+  .viewer .said:empty { display: none; }
+  .phone-view { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; background: #101114; }
+  .phone-view .phone { box-sizing: border-box; width: 410px; max-width: calc(100vw - 16px); height: min(844px, calc(100vh - 28px)); border-radius: 44px; padding: 10px; background: #050506; box-shadow: 0 0 0 1px #30323a, 0 40px 90px rgba(0, 0, 0, .6); }
+  .phone-view iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 34px; background: #fff; }
+  .phone-view .close { position: absolute; top: 14px; right: 14px; background: rgba(255, 255, 255, .1); }
+
+  @media (max-width: 980px) {
+    .stage { display: none; }
+    .scroll { margin-left: 0; }
+    /* with no left half, the cover carries the photos itself and the overview carries the map */
+    .cover { display: block; place-items: normal; padding: 0 0 48px; min-height: 0; }
+    .cover-show { display: block; position: relative; height: 46vh; min-height: 280px; margin-bottom: 44px; }
+    .cover-in { margin: 0 auto; padding: 0 24px; }
+    .inline-map { display: block; border: 1px solid var(--line); margin-bottom: 30px; }
+    .banner { display: block; position: relative; margin: -72px calc(-1 * clamp(24px, 5vw, 76px)) 40px; height: 320px; color: #fff; }
+    .banner img { width: 100%; height: 100%; object-fit: cover; }
+    .banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.45), rgba(0,0,0,0) 60%); }
+    .banner > div { position: absolute; z-index: 1; left: 24px; right: 24px; top: 24px; }
+    .banner .stage-title { font-size: 34px; }
+    .dayhead { display: none; }
+  }
+  @media (max-width: 620px) {
+    body { font-size: 18px; }
+    section { padding-top: 56px; padding-bottom: 56px; }
+    .banner { margin-top: -56px; }
+    .bar-top { padding: 10px 16px; } .bar a.btn span { display: none; } .bar .btn { padding: 9px; }
+    .cover h1 { font-size: 38px; }
+    .cover-facts li { flex: 1 1 50%; padding: 12px 8px; }
+    .cover-facts li + li { border-left: 0; }
+    .cover-facts li:nth-child(even) { border-left: 1px solid var(--line); }
+    .cover-facts li:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .note-head { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 18px; }
+    .note-body p { font-size: 19px; }
+    .cols { grid-template-columns: 1fr; }
+    .brief td:first-child { width: 92px; }
+    .line { grid-template-columns: 26px 1fr; } .line.signature { padding: 26px 16px 18px 12px; }
+    .steps li { grid-template-columns: 34px 1fr; } .steps li span { grid-column: 2; }
+    .gallery img, .g-film { height: 240px; } .duo img { height: 150px; }
+    .stay-body { padding: 20px 18px 22px; }
+    .rooms thead { display: none; }
+    .rooms tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .rooms tr:first-child { border-top: 1px solid var(--ink); }
+    .rooms td { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 1px 0; border: 0; }
+    .rooms td:first-child { display: block; padding-bottom: 4px; }
+    .rooms td[data-l]::before { content: attr(data-l); font: 500 11px/1.9 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+    .sleep summary { grid-template-columns: 52px 1fr; } .sleep summary img { width: 52px; height: 52px; } .sleep .go { grid-column: 2; }
+    .logos { gap: 16px; } .logos i { height: 44px; } .cover-logo { height: 58px; } .agency { font-size: 30px; } .agency img { height: 42px; } .agency.slot { font-size: 11px; padding: 16px 16px; }
+    .bar .logos { gap: 10px; } .bar .agency { font-size: 14px; } .bar .agency.slot { font-size: 9px; padding: 6px 7px; } .bar-top #logo { height: 26px; }
+    .price .amount { font-size: 44px; }
+  }
+  /* paying: a card in the booking section, a button that stays in the bottom-right corner, and WeTravel's checkout over the page */
+  .pay-card { margin-top: 18px; padding: 24px 26px; background: var(--paper); border: 1px solid var(--brand); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; }
+  .pay-card b { display: block; font: 500 13px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .pay-card .due { font: 500 34px/1.1 var(--display); color: var(--brand-strong); }
+  .pay-card small { display: block; font: 400 14px var(--display); color: var(--muted); margin-top: 4px; }
+  .pay-card .btn { padding: 14px 26px; font-size: 13px; }
+  .pay-fab { position: fixed; z-index: 1100; right: 20px; bottom: 20px; padding: 15px 24px; font-size: 13px; box-shadow: 0 14px 34px -10px rgba(0,0,0,.5); transition: opacity .25s ease, transform .25s ease; }
+  .pay-fab.away { opacity: 0; transform: translateY(14px); pointer-events: none; }
+  .viewer { right: auto; left: 14px; }
+  .pay-layer { position: fixed; inset: 0; z-index: 1400; background: rgba(12, 13, 16, .72); display: none; }
+  .pay-layer.open { display: block; }
+  .pay-layer .pay-wait[hidden] { display: none; }
+  html:has(.pay-layer.open) .pay-fab { display: none; }
+  .pay-layer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .pay-layer .pay-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 500 14px var(--display); letter-spacing: .08em; }
+  .pay-layer .pay-x { all: unset; cursor: pointer; position: absolute; z-index: 2; top: 14px; left: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; background: rgba(20, 21, 26, .85); color: #fff; font: 500 12px var(--display); letter-spacing: .06em; }
+  .pay-layer .pay-x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  @media (max-width: 620px) { .pay-card { padding: 20px; } .pay-card .btn { width: 100%; justify-content: center; } .pay-fab { right: 14px; bottom: 14px; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .stage > img, .stage-map, .lpin, .legend i, .sleep .go svg { transition: none; } }
+</style>
+</head>
+<body>
+<aside class="stage" id="stage">
+  <div class="stage-text" id="st-text" aria-hidden="true"><div class="stage-eyebrow" id="st-eyebrow"></div><div class="stage-title" id="st-title"></div><div class="stage-sub" id="st-sub"></div></div>
+  <div class="stage-foot" id="st-foot" aria-hidden="true"></div>
+</aside>
+<main class="scroll">
+  <div id="cover-slot"></div>
+  <header class="bar">
+    <div class="bar-top">
+      <div class="logos"><img id="logo" alt=""><i></i><span id="bar-agency"></span></div>
+      <div class="bar-actions" id="actions"></div>
+    </div>
+    <nav class="jump" id="jump" aria-label="Jump to a part of the proposal"></nav>
+  </header>
+  <div id="content"></div>
+  <footer id="foot"></footer>
+</main>
+
+<dialog class="lb" id="lb" aria-label="Enlarged photo">
+  <div class="lb-stage" id="lb-stage"><img id="lb-img" alt=""><video id="lb-film" controls muted loop playsinline hidden></video></div>
+  <p class="lb-cap"><b id="lb-title"></b> <span id="lb-n"></span></p>
+  <button type="button" class="lb-close" id="lb-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <button type="button" class="lb-prev" id="lb-prev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button type="button" class="lb-next" id="lb-next" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+</dialog>
+
+<div class="viewer" id="viewer">
+  <button type="button" data-view="desktop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20"/></svg>Desktop, full screen</button>
+  <button type="button" data-view="phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>Phone, full screen</button>
+  <button type="button" data-view="exit" hidden>Exit full screen</button>
+  <span class="pace" role="group" aria-label="How fast the photos move"><button type="button" data-pace="-1" aria-label="Slower">&minus;</button><b id="pace-now"></b><button type="button" data-pace="1" aria-label="Faster">+</button></span>
+  <span class="said" id="viewer-said" role="status"></span>
+</div>
+
+<button type="button" class="btn solid pay-fab" id="pay-fab" data-pay>Pay deposit</button>
+<div class="pay-layer" id="pay-layer" role="dialog" aria-modal="true" aria-label="Secure payment">
+  <div class="pay-wait">Opening the secure checkout…</div>
+  <button type="button" class="pay-x" id="pay-x">&larr; Back to the proposal</button>
+</div>
+
+<script src="leaflet.js"></script>
+<script src="map-data.js"></script>
+<script src="map.js"></script>
+<script src="trip.js"></script>
+<script>
+(function () {
+  const T = TRIP, e = T.esc, I = T.icon;
+  const dayLabel = i => { const d = T.date(i); return d.wd + ' ' + d.d + ' ' + d.mo; };
+  const span = (a, b) => { const x = T.date(a), y = T.date(b); return x.d + (x.mo3 === y.mo3 ? '' : ' ' + x.mo3) + ' – ' + y.d + ' ' + y.mo3; };
+  // the advisor's own note on a line or a hotel; clients cannot comment for now
+  const note = text => text ? '<div class="talk"><div class="tk-note">' + T.face('tk-av') + '<div><b>A note from ' + e(T.advisor.name) + '</b>' + e(text) + '</div></div></div>' : '';
+  const NAME = T.subtitle;   // the trip's name on this page
+  // Where the partner agency's logo goes on a co-branded proposal. With no logo file it is an empty slot that says so.
+  const AGENCY = { logo: '', name: 'Co-branding' };
+  const agency = () => AGENCY.logo ? '<span class="agency"><img src="' + AGENCY.logo + '" alt="' + e(AGENCY.name) + '"></span>' : '<span class="agency slot">' + e(AGENCY.name) + '</span>';
+  // A photo show with a Ken Burns effect: each photo zooms slowly (in, then the next one out) with a small sideways move, and cross-fades into the next.
+  // slides: [{ photo, pos: where it is cropped ("50% 18%"), name: a place shown in the corner }]
+  // Photos whose subject is not in the middle: where to look, from left (0%) to right (100%). The tall left half is cropped around it.
+  const FOCUS = { casa2: '72%' };
+  const SHOW = { stay: 5.5, fade: 0.9 };   // seconds a photo stays before the next one starts to appear, and how long the cross-fade takes
+  const showCounts = new Set();
+  const photoShow = (key, slides) => {
+    const n = slides.length, total = SHOW.stay * n, seen = SHOW.stay + SHOW.fade, pc = t => (t / total * 100).toFixed(2) + '%', c = '.ks' + n, k = 'ks' + n;
+    if (!showCounts.has(n)) {   // the timing depends on how many photos there are
+      showCounts.add(n);
+      document.head.insertAdjacentHTML('beforeend', '<style>@media (prefers-reduced-motion:no-preference){' +
+        c + ' img{animation:' + k + 'a calc(' + total + 's * var(--k, 1)) linear infinite}' + c + ' img:nth-of-type(even){animation-name:' + k + 'b}' +
+        c + ' .kb-name{animation:' + k + 'n calc(' + total + 's * var(--k, 1)) linear infinite}}' +
+        '@keyframes ' + k + 'a{0%{opacity:0;transform:scale(1)}' + pc(SHOW.fade) + '{opacity:1}' + pc(SHOW.stay) + '{opacity:1}' + pc(seen) + ',100%{opacity:0;transform:scale(1.12) translate3d(1.2%,0,0)}}' +
+        '@keyframes ' + k + 'b{0%{opacity:0;transform:scale(1.12) translate3d(-1.2%,0,0)}' + pc(SHOW.fade) + '{opacity:1}' + pc(SHOW.stay) + '{opacity:1}' + pc(seen) + ',100%{opacity:0;transform:scale(1)}}' +
+        '@keyframes ' + k + 'n{0%,' + pc(SHOW.fade) + '{opacity:0}' + pc(SHOW.fade + 0.6) + '{opacity:1}' + pc(SHOW.stay - 0.6) + '{opacity:1}' + pc(SHOW.stay) + ',100%{opacity:0}}</style>');
+    }
+    const delay = i => 'animation-delay:calc(' + (i * SHOW.stay - SHOW.fade).toFixed(2) + 's * var(--k, 1))';   // the first photo is fully there when the page opens
+    return '<div class="kb ks' + n + '" data-show="' + key + '" aria-hidden="true">' +
+      slides.map((x, i) => '<img src="' + T.img(x.photo) + '" alt="" style="' + delay(i) + (x.pos ? ';--py:' + x.pos.split(' ')[1] : '') + (FOCUS[x.photo] ? ';--px:' + FOCUS[x.photo] : '') + '">').join('') +
+      slides.map((x, i) => x.name ? '<span class="kb-name" style="' + delay(i) + '">' + I('pin', 14) + e(x.name) + '</span>' : '').join('') + '</div>';
+  };
+  const nights = n => n + (n > 1 ? ' nights' : ' night');
+  const MAIL = '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="M3.5 7l8.500 6.500L20.500 7"/></svg>';
+  // For this test the Marrakech hotel is Royal Mansour Marrakech, with the film Tucker sent (cut to the hotel shots) and stills from it.
+  const HOTELS = Object.assign({}, T.hotels, { rhizlane: Object.assign({}, T.hotels.rhizlane, {
+    name: 'Royal Mansour Marrakech', rooms: [{ qty: 1, room: 'Premier One Bedroom Riad', bed: 'King', board: 'Bed & Breakfast' }], photos: ['rm1', 'rm2', 'rm3', 'rm4'], video: 'video/royal-mansour.mp4', poster: 'video/royal-mansour-poster.jpg',
+    text: 'A medina within the medina: private riads on three floors, each with its own courtyard and roof terrace, set in gardens a short walk from the Koutoubia.' }) });
+  // the film is only fetched when it starts to play, so its copies that stay hidden cost nothing
+  const film = h => '<video muted loop playsinline preload="none" poster="' + h.poster + '"><source src="' + h.video + '" type="video/mp4"></video>';
+  const SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  // the film as the first thing in a hotel's photo strip: it plays there, and can be enlarged like the photos
+  const filmSlide = h => '<div class="g-film" data-film="' + h.video + '" data-poster="' + h.poster + '">' + film(h) +
+    '<button type="button" class="g-play" aria-label="Play or pause the film"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>' +
+    '<button type="button" class="g-big" aria-label="Enlarge the film">' + SVG('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>') + '</button></div>';
+  // each hotel once, in trip order, with the days it is slept in and the map stop it belongs to
+  const hotels = [];
+  T.days.forEach((d, i) => {
+    if (!d.stay) return;
+    const last = hotels[hotels.length - 1];
+    if (last && last.key === d.stay) last.days.push(i); else hotels.push({ key: d.stay, h: HOTELS[d.stay], stop: d.stop, days: [i] });
+  });
+  const hotelOf = key => hotels.find(x => x.key === key);
+
+  // Every section says what the left half shows while it is on screen: the trip's photo show, the map, a hotel's photo show, or one photo (with words for a day).
+  const sections = [];
+  const sec = (o, html) => {
+    sections.push(o);
+    const banner = o.words ? '<div class="banner"><img src="' + T.img(o.photo) + '" alt=""><div><div class="stage-eyebrow">' + e(o.words[0]) + '</div><div class="stage-title">' + e(o.words[1]) + '</div></div></div>' : '';
+    return '<section id="' + o.id + '">' + banner + '<div class="wrap">' + html + '</div></section>';
+  };
+  const head = (kicker, title) => '<div class="head"><div class="kicker">' + e(kicker) + '</div><h2>' + e(title) + '</h2></div>';
+
+  // No clock times: they are often not sure at proposal stage. A day is told by its parts: morning, afternoon, evening.
+  const PARTS = ['Morning', 'Afternoon', 'Evening'];
+  const partsOf = d => PARTS.map(p => ({ part: p, lines: d.lines.filter(l => l.part === p) }));
+  const BARS = { Low: 1, Medium: 2, High: 3 };
+  const fact = (icon, text) => '<span class="fact">' + icon + e(text) + '</span>';
+  const intensity = level => '<span class="fact intensity"><svg width="22" height="12" viewBox="0 0 22 12" fill="none" aria-hidden="true"><rect x=".75" y=".75" width="18" height="10.5" rx="2" stroke="currentColor" stroke-width="1.5"/><rect x="20" y="3.5" width="2" height="5" rx="1" fill="currentColor"/>' +
+    [3.5, 8, 12.5].map((x, i) => '<rect x="' + x + '" y="3.25" width="3.5" height="5.5" rx=".5" fill="currentColor"' + (i < BARS[level] ? '' : ' opacity=".2"') + '/>').join('') + '</svg>' + e(level) + ' intensity</span>';
+  const lineHTML = l => {
+    const x = l.exp ? T.experiences[l.exp] : null;
+    const photos = x ? x.photos.slice(0, 2) : [];
+    return '<div class="line' + (l.x ? ' x' : '') + (l.signature ? ' signature' : '') + '">' + (l.signature ? '<span class="signature-label">' + I('star', 13) + 'Signature experience</span>' : '') + I(l.kind, 20) +
+      '<div class="what">' + e(l.text) + (l.x ? '<span class="tag">Not included</span>' : '') + '</div>' +
+      (x ? '<div class="detail"><div class="meta">' + fact(I('clock', 14), x.duration) + fact(I(x.format === 'Shared' ? 'users' : 'user', 14), x.format) + (l.intensity ? intensity(l.intensity) : '') + '</div><p>' + e(x.text) + '</p>' +
+        '<div class="duo' + (photos.length === 1 ? ' one' : '') + '" data-group="' + e(l.text) + '">' + photos.map(p => '<img src="' + T.img(p) + '" alt="" loading="lazy">').join('') + '</div></div>' : l.intensity ? '<div class="detail"><div class="meta">' + intensity(l.intensity) + '</div></div>' : '') +
+      note(l.note) +
+      '</div>';
+  };
+  // A stay's rooms, with the values of its accommodation pre-bookings. An empty field shows a dash, so the rep sees what is missing.
+  const roomName = r => (r.qty > 1 ? r.qty + ' × ' : '') + e(r.room);
+  const orDash = v => v ? e(v) : '<span class="none">—</span>';
+  const roomsHTML = h => '<table class="rooms"><thead><tr><th>' + (h.rooms.length > 1 || h.rooms[0].qty > 1 ? 'Your rooms' : 'Your room') + '</th><th>Bed</th><th>Board</th></tr></thead><tbody>' +
+    h.rooms.map(r => '<tr><td>' + roomName(r) + '</td><td data-l="Bed">' + orDash(r.bed) + '</td><td data-l="Board">' + orDash(r.board) + '</td></tr>').join('') + '</tbody></table>';
+  // the hotel's card: in the hotels section, and again inside a day when its overnight line is opened
+  const hotelHTML = (x, n, inDay) => {
+    const h = x.h, first = x.days[0], lastNight = x.days[x.days.length - 1] + 1;
+    return '<article class="stay' + (h.video ? ' has-video' : '') + '"' + (inDay ? '' : ' id="hotel-' + x.key + '"') + '><div class="gallery" data-group="' + e(h.name) + '">' + (h.video ? filmSlide(h) : '') + h.photos.map(p => '<img src="' + T.img(p) + '" alt="' + e(h.name) + '" loading="lazy">').join('') + '</div>' +
+      '<div class="stay-body"><div class="stay-top"><span class="stay-n">' + (n + 1) + '</span><div><div class="kicker">' + e(h.place) + ' · ' + span(first, lastNight) + ' · ' + nights(x.days.length) + '</div><h3>' + e(h.name) + '</h3></div></div>' +
+      roomsHTML(h) +
+      '<p>' + e(h.text) + '</p>' + note(h.note) +
+      (inDay ? '' : '<div class="stay-days">In the programme' + x.days.map(i => '<a href="#day' + (i + 1) + '">Day ' + (i + 1) + '</a>').join('') + '</div>') + '</div></article>';
+  };
+  // in a day the hotel is one small line; opening it shows the same card as in the hotels section
+  const sleepHTML = (day, i) => {
+    if (!day.stay) return '';
+    const x = hotelOf(day.stay), n = x.days.indexOf(i) + 1;
+    return '<details class="sleep"><summary><img src="' + T.img(x.h.photos[0]) + '" alt="" loading="lazy">' +
+      '<span><small>' + I('moon', 14) + 'Overnight' + (x.days.length > 1 ? ' · night ' + n + ' of ' + x.days.length : '') + '</small><b>' + e(x.h.name) + '</b><em>' + x.h.rooms.map(roomName).join(', ') + (x.h.rooms[0].board ? ' · ' + e(x.h.rooms[0].board) : '') + '</em></span>' +
+      '<span class="go"><span class="when-shut">See the hotel</span><span class="when-open">Hide the hotel</span>' + I('arrow', 14) + '</span></summary>' +
+      hotelHTML(x, hotels.indexOf(x), true) + '</details>';
+  };
+
+  // the cover
+  const first = T.date(0), end = T.date(T.nights);
+  document.getElementById('cover-slot').outerHTML = '<section class="cover" id="cover"><div class="cover-show">' + photoShow('trip-cover', T.coverSlides) + '</div><div class="cover-in">' +
+    '<div class="logos"><img class="cover-logo" src="' + T.brand.logo + '" alt="' + e(T.brand.name) + '"><i></i>' + agency() + '</div>' +
+    '<div class="cover-kicker">Travel proposal</div><h1>' + e(NAME) + '</h1>' +
+    '<p class="cover-for">Prepared for ' + e(T.client) + '</p>' +
+    '<ul class="cover-facts"><li><b>Dates</b><span>' + first.d + ' ' + first.mo3 + ' – ' + end.d + ' ' + end.mo3 + ' ' + end.y + '</span></li><li><b>Length</b><span>' + T.nights + ' nights</span></li>' +
+    '<li><b>Travellers</b><span>' + T.travellers + '</span></li><li><b>Proposal</b><span>' + e(T.version) + '</span></li></ul>' +
+    '<a class="btn solid" href="#note">See the programme' + I('arrow', 15) + '</a></div></section>';
+  sections.push({ id: 'cover', show: 'photos' });
+
+  let html = '';
+  html += sec({ id: 'note', show: 'photos', jump: 'Welcome' },
+    '<div class="note-head"><div class="portrait"><img src="' + T.img(T.advisor.photo) + '" alt="' + e(T.advisor.name) + '"></div>' +
+    '<div><div class="kicker">A note from ' + e(T.advisor.name) + '</div><h2>' + e(T.subtitle) + '</h2></div></div>' +
+    '<div class="note-body"><p class="dear">Dear ' + e(T.client) + ',</p>' + T.welcome.map(p => '<p>' + e(p) + '</p>').join('') + '</div>' +
+    '<div class="signed"><div><span class="sig">' + e(T.advisor.name) + '</span><small>' + e(T.advisor.role) + ', ' + e(T.advisor.company) + '</small></div>' +
+    '<div class="reach"><a class="btn" href="mailto:' + e(T.advisor.email) + '">' + MAIL + e(T.advisor.email) + '</a></div></div>');
+
+  html += sec({ id: 'glance', show: 'map', jump: 'Overview' },
+    '<div class="kicker">Your trip</div><h2>At a glance</h2>' +
+    '<div class="inline-map">' + T.map() + '</div>' +
+    '<table class="brief"><thead><tr><th>Day</th><th>Programme</th></tr></thead><tbody>' +
+    T.days.map((d, i) => '<tr><td><div class="dn">Day ' + (i + 1) + '</div><div class="dd">' + T.date(i).wd3 + ' ' + T.date(i).d + ' ' + T.date(i).mo3 + '<br>' + e(d.title) + '</div></td><td><ul>' +
+      partsOf(d).map(g => ({ part: g.part, lines: g.lines.filter(l => !l.x) })).filter(g => g.lines.length).map(g => '<li><b class="pl">' + g.part + '</b>' + g.lines.map(l => '<span>' + e(l.text) + '</span>').join('') + '</li>').join('') +
+      '</ul><a class="more" href="#day' + (i + 1) + '">Details</a></td></tr>').join('') +
+    '</tbody></table>' +
+    '<div class="aside-note"><h3>' + e(T.gettingAround.heading) + '</h3>' + e(T.gettingAround.text) + '</div>');
+
+  html += sec({ id: 'hotels', show: 'hotel', jump: 'Hotels' },
+    '<div class="kicker">Where you stay</div><h2>Your hotels</h2><p class="lede">' + hotels.length + ' hotels for ' + T.nights + ' nights, in the order of the trip.</p>' +
+    hotels.map((x, n) => hotelHTML(x, n)).join(''));
+
+  T.days.forEach((d, i) => {
+    html += sec({ id: 'day' + (i + 1), photo: d.photo, words: ['Day ' + (i + 1) + ' · ' + dayLabel(i), d.title, d.drive ? 'Driving time ' + d.drive : ''], jump: String(i + 1), day: true },
+      '<div class="dayhead"><div class="dn">Day ' + (i + 1) + '</div><h2>' + e(dayLabel(i)) + '</h2>' + (d.drive ? '<div class="drive">Driving time ' + e(d.drive) + '</div>' : '') + '</div>' +
+      partsOf(d).filter(g => g.lines.length).map(g => '<div class="part"><h3 class="part-h">' + g.part + '</h3>' + g.lines.map(lineHTML).join('') + '</div>').join('') + sleepHTML(d, i));
+  });
+
+  html += sec({ id: 'price', photo: 'hrhiz4', jump: 'Price' },
+    head('Your proposal · ' + T.version, 'Price') +
+    '<div class="price-card"><div class="price"><div class="amount">' + e(T.price.perPerson) + '</div><div class="basis">' + e(T.price.basis) + '</div><div class="valid">Valid for 72 hours from the day it was shared</div></div>' +
+    '<div class="cols"><div><h3>Included</h3><ul>' + T.price.includes.map(x => '<li>' + e(x) + '</li>').join('') + '</ul></div><div><h3>Not included</h3><ul>' + T.price.excludes.map(x => '<li>' + e(x) + '</li>').join('') + '</ul></div></div></div>');
+
+  html += sec({ id: 'booking', photo: 'mkech9', jump: 'Booking' },
+    head('From deposit to arrival', 'How booking works') +
+    '<ol class="steps">' + T.bookingSteps.map(s => '<li><b>' + e(s[0]) + '</b><span>' + e(s[1]) + '</span></li>').join('') + '</ol>' +
+    '<div class="kicker" style="margin-top:40px">How to pay</div><p>' + e(T.howToPay) + '</p>' +
+    '<div class="pay-card" id="pay"><div><b>Deposit to confirm</b><div class="due">$500</div><small>Card or bank transfer, on a secure WeTravel checkout</small></div><button type="button" class="btn solid" data-pay>Pay your deposit' + I('arrow', 15) + '</button></div>' +
+    '<div class="kicker" style="margin-top:40px">If you need to cancel</div><table class="cancel">' + T.cancellation.map(c => '<tr><td>' + e(c[0]) + '</td><td>' + e(c[1]) + '</td></tr>').join('') + '</table>');
+
+  html += sec({ id: 'about', photo: 'imlil6', jump: 'About' },
+    head('Who we are', T.brand.name) +
+    T.about.map(p => '<p>' + e(p) + '</p>').join('') +
+    '<div class="kicker" style="margin-top:40px">Tell us what you think</div><p>We are happy to adjust anything so the programme fits what you have in mind.</p>' +
+    '<div class="contact"><a class="btn solid" href="mailto:' + e(T.advisor.email) + '">' + MAIL + e(T.advisor.email) + '</a></div>');
+
+  document.getElementById('content').innerHTML = html;
+  document.getElementById('logo').src = T.brand.logo;
+  document.getElementById('logo').alt = T.brand.name;
+  document.getElementById('bar-agency').outerHTML = agency();
+  document.getElementById('actions').innerHTML = T.themeButton('btn') + '<a class="btn" href="#">' + I('pdf', 16) + '<span>PDF</span></a>';
+  document.getElementById('foot').textContent = T.brand.name + ' · ' + NAME + ' · ' + T.version;
+  document.getElementById('st-foot').textContent = T.brand.name;
+
+  // jump row: welcome, overview and hotels, the days by number, then price, booking and about
+  const jump = document.getElementById('jump'), listed = sections.filter(s => s.jump);
+  jump.innerHTML = listed.map((s, i) => {
+    const sepBefore = i > 0 && !!s.day !== !!listed[i - 1].day;
+    return (sepBefore ? '<span class="sep"></span>' : '') + '<a href="#' + s.id + '" data-for="' + s.id + '"' + (s.day ? ' class="num" title="Day ' + s.jump + '"' : '') + '>' + e(s.jump) + '</a>';
+  }).join('');
+
+  // the left half: one <img> per photo, the trip's photo show, one photo show per hotel, and the map with its list of stops
+  const stage = document.getElementById('stage'), text = document.getElementById('st-text');
+  [...new Set(sections.map(s => s.photo).filter(Boolean))].forEach(k => { const im = new Image(); im.src = T.img(k); im.dataset.key = k; im.alt = ''; if (FOCUS[k]) im.style.setProperty('--px', FOCUS[k]); stage.prepend(im); });
+  text.insertAdjacentHTML('beforebegin', photoShow('trip', T.coverSlides) + hotels.map(x => x.h.video ? '<div class="kb" data-show="' + x.key + '">' + film(x.h) + '</div>' : photoShow(x.key, x.h.photos.map(p => ({ photo: p })))).join(''));
+  stage.insertAdjacentHTML('beforeend', '<div class="stage-map" id="stage-map">' + T.map() +
+    '<div class="map-head"><b>The route</b><span>' + T.stops.length + ' places · ' + T.nights + ' nights</span></div>' +
+    '<ol class="legend" id="legend">' + T.stops.map((s, n) => { const r = T.stopDays(s.id), x = hotels.find(h => h.stop === s.id);
+      return '<li><a href="#' + (x ? 'hotel-' + x.key : 'hotels') + '" data-stop="' + s.id + '"><i>' + (n + 1) + '</i>' + e(s.name) + '<small>' + span(r.first, r.first + s.nights) + '</small></a></li>'; }).join('') + '</ol></div>');
+  TripMap.init(document);
+  // the map leaves room for its heading and its list, so no pin hides under them
+  const mapEl = stage.querySelector('.lmap'), legend = document.getElementById('legend');
+  if (mapEl.leafletMap) {
+    const points = T.stops.map(s => [s.lat, s.lon]);
+    new ResizeObserver(() => { if (mapEl.clientWidth) { mapEl.leafletMap.invalidateSize(); mapEl.leafletMap.fitBounds(points, { paddingTopLeft: [70, 120], paddingBottomRight: [70, legend.getBoundingClientRect().height + 70] }); } }).observe(mapEl);
+  }
+  // pointing at a stop in the list lights its pin on the map
+  const light = id => { stage.querySelectorAll('.lpin').forEach(p => p.classList.toggle('on', p.dataset.stop === id)); legend.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.stop === id)); };
+  legend.addEventListener('mouseover', ev => { const a = ev.target.closest('a'); light(a ? a.dataset.stop : null); });
+  legend.addEventListener('mouseleave', () => light(null));
+
+  // a film plays only while it is on screen, and stays on its still picture for people who asked for less motion
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const play = (v, on) => { if (on && !calm.matches) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause(); };
+  // The film in a hotel's photo strip. Where the left half already plays it, it waits for its play button; with no left half
+  // (a phone) it starts by itself when it comes into view. It always stops when it leaves the screen.
+  const strip = (slide, on, asked) => {   // asked: the person pressed play, which counts even for someone who wants less motion
+    const v = slide.querySelector('video'), go = on && (asked || !calm.matches);
+    slide.classList.toggle('playing', go);
+    if (go) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause();
+  };
+  const seen = new IntersectionObserver(list => list.forEach(x => {
+    if (!x.isIntersecting) strip(x.target, false);
+    else if (!stage.getClientRects().length) strip(x.target, true);
+  }), { threshold: 0.6 });
+  document.querySelectorAll('.g-film').forEach(g => seen.observe(g));
+
+  // Enlarging: a click on a photo (or on the film's corner button) opens it large, with the others of the same strip one arrow away.
+  const lb = document.getElementById('lb'), lbImg = document.getElementById('lb-img'), lbFilm = document.getElementById('lb-film');
+  let shown = [], at = 0;
+  function show(n) {
+    at = (n + shown.length) % shown.length;
+    const x = shown[at];
+    lbFilm.pause();
+    lbImg.hidden = !!x.film; lbFilm.hidden = !x.film;
+    if (x.film) { if (lbFilm.getAttribute('src') !== x.src) { lbFilm.poster = x.poster; lbFilm.src = x.src; } const p = lbFilm.play(); if (p) p.catch(() => {}); }
+    else { lbImg.src = x.src; lbImg.alt = x.title; }
+    document.getElementById('lb-title').textContent = x.title;
+    document.getElementById('lb-n').textContent = shown.length > 1 ? '\u00b7 ' + (at + 1) + ' of ' + shown.length : '';
+    document.getElementById('lb-prev').hidden = document.getElementById('lb-next').hidden = shown.length < 2;
+  }
+  document.getElementById('content').addEventListener('click', ev => {
+    const playBtn = ev.target.closest('.g-play');
+    if (playBtn) { const slide = playBtn.parentNode; strip(slide, slide.querySelector('video').paused, true); return; }
+    const item = ev.target.closest('.g-big') ? ev.target.closest('.g-film') : ev.target.closest('.gallery img, .duo img');
+    if (!item) return;
+    const group = item.closest('[data-group]'), items = [...group.children].filter(c => c.matches('img, .g-film'));
+    shown = items.map(c => c.matches('img') ? { src: c.getAttribute('src'), title: group.dataset.group } : { film: true, src: c.dataset.film, poster: c.dataset.poster, title: group.dataset.group });
+    items.forEach(c => { if (c.matches('.g-film')) strip(c, false); });
+    lb.showModal();
+    show(items.indexOf(item));
+  });
+  document.getElementById('lb-prev').addEventListener('click', () => show(at - 1));
+  document.getElementById('lb-next').addEventListener('click', () => show(at + 1));
+  document.getElementById('lb-close').addEventListener('click', () => lb.close());
+  lb.addEventListener('close', () => lbFilm.pause());
+  lb.addEventListener('click', ev => { if (ev.target === lb || ev.target.id === 'lb-stage') lb.close(); });
+  lb.addEventListener('keydown', ev => { if (ev.key === 'ArrowLeft') show(at - 1); else if (ev.key === 'ArrowRight') show(at + 1); });
+  let touchX = null;
+  lb.addEventListener('touchstart', ev => { touchX = ev.touches[0].clientX; }, { passive: true });
+  lb.addEventListener('touchend', ev => { if (touchX === null) return; const dx = ev.changedTouches[0].clientX - touchX; touchX = null; if (Math.abs(dx) > 50 && shown.length > 1) show(at + (dx < 0 ? 1 : -1)); });
+
+  let current = null;
+  function sync() {
+    const line = innerHeight * 0.45;
+    let active = sections[0];
+    for (const s of sections) { if (document.getElementById(s.id).getBoundingClientRect().top <= line) active = s; }
+    // in the hotels section the left half follows the hotel at the reading line
+    let hotel = null;
+    if (active.show === 'hotel') { hotel = hotels[0]; document.querySelectorAll('#hotels > .wrap > .stay').forEach((h, n) => { if (h.getBoundingClientRect().top <= line) hotel = hotels[n]; }); }
+    const view = active.id + (hotel ? ':' + hotel.key : '');
+    if (view === current) return;
+    current = view;
+    const show = hotel ? hotel.key : active.show === 'photos' ? 'trip' : null;
+    stage.classList.toggle('is-map', active.show === 'map');
+    stage.querySelectorAll(':scope > img').forEach(im => {
+      const on = im.dataset.key === active.photo;
+      if (im.classList.contains('on') && !on) { im.classList.add('out'); setTimeout(() => im.classList.remove('out'), 450); }
+      if (on) im.classList.remove('out');
+      im.classList.toggle('on', on);
+    });
+    stage.querySelectorAll('.kb').forEach(k => k.classList.toggle('on', k.dataset.show === show));
+    stage.querySelectorAll('.kb video').forEach(v => play(v, v.parentNode.classList.contains('on') && stage.getClientRects().length > 0));
+    const w = hotel ? [hotel.h.place + ' · ' + span(hotel.days[0], hotel.days[hotel.days.length - 1] + 1), hotel.h.name, nights(hotel.days.length) + ' · ' + hotel.h.rooms.map(r => r.room).join(', ')] : active.words || ['', '', ''];
+    text.classList.toggle('empty', !hotel && !active.words);
+    document.getElementById('st-eyebrow').textContent = w[0];
+    document.getElementById('st-title').textContent = w[1];
+    document.getElementById('st-sub').textContent = w[2];
+    jump.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.for === active.id));
+    const on = jump.querySelector('a.on');
+    if (on) jump.scrollLeft = on.offsetLeft - jump.clientWidth / 2;
+  }
+  addEventListener('scroll', sync, { passive: true });
+  addEventListener('resize', sync);
+  sync();
+})();
+</script>
+<script>
+// Review tools: show this page full screen, as a desktop page or inside a phone-sized frame. The phone frame loads this
+// same page again; that copy knows it is framed by its window name and shows no tools of its own.
+(function () {
+  const box = document.getElementById('viewer');
+  // how fast the photos move: kept in this browser, so the phone frame and the next visit use the same speed
+  const SPEEDS = [0.5, 0.75, 1, 1.5, 2, 3];
+  let speed = 1;
+  try { const kept = +localStorage.getItem('atelier-speed'); if (SPEEDS.includes(kept)) speed = kept; } catch (err) { /* storage is off */ }
+  const setSpeed = v => {
+    speed = v;
+    document.documentElement.style.setProperty('--k', String(1 / v));
+    const label = document.getElementById('pace-now');
+    if (label) label.textContent = 'Photo speed ' + v + '\u00d7';
+    try { localStorage.setItem('atelier-speed', String(v)); } catch (err) { /* not kept */ }
+  };
+  setSpeed(speed);
+  if (window.name === 'phone-view') { box.remove(); return; }
+  const said = document.getElementById('viewer-said'), btn = v => box.querySelector('[data-view="' + v + '"]');
+  let phone = null;
+  const goFull = el => { try { return el.requestFullscreen ? el.requestFullscreen() : Promise.reject(new Error('no full screen')); } catch (err) { return Promise.reject(err); } };
+  const leaveFull = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  function closePhone() { if (phone) { phone.remove(); phone = null; } }
+  function openPhone() {
+    closePhone();
+    const file = location.pathname.split('/').pop();
+    phone = document.createElement('div');
+    phone.className = 'phone-view';
+    phone.innerHTML = '<button type="button" class="close">Close</button><div class="phone"><iframe name="phone-view" title="This page on a phone" src="' + (/\.html?$/.test(file) ? file : 'index.html') + '"></iframe></div>';
+    phone.querySelector('.close').addEventListener('click', () => { leaveFull(); closePhone(); });
+    document.body.append(phone);
+    // without full screen the phone still fills this window, so it is useful either way
+    goFull(phone).catch(() => {});
+    phone.querySelector('.close').focus();
+  }
+  box.addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    if (b.dataset.pace) { setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + +b.dataset.pace))]); return; }
+    said.textContent = '';
+    if (b.dataset.view === 'phone') openPhone();
+    else if (b.dataset.view === 'exit') leaveFull();
+    else goFull(document.documentElement).catch(() => { said.textContent = 'Full screen is blocked in this window'; });
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const on = !!document.fullscreenElement;
+    if (!on) closePhone();
+    btn('desktop').hidden = on;
+    btn('exit').hidden = !on;
+  });
+  addEventListener('keydown', ev => { if (ev.key === 'Escape' && phone && !document.fullscreenElement) closePhone(); });
+})();
+</script>
+<script>
+// Paying: WeTravel's checkout opens over the page, in a frame, so the client never leaves the proposal.
+// The link is a WeTravel payment link made through its API for this booking (here a demo-account link).
+(function () {
+  const CHECKOUT = 'https://demo.wetravel.to/checkout_embed?source=api_v3&uuid=9233085989';
+  const layer = document.getElementById('pay-layer'), fab = document.getElementById('pay-fab');
+  let frame = null, opener = null;
+  function open(ev) {
+    opener = ev.currentTarget;
+    if (!frame) {
+      frame = document.createElement('iframe');
+      frame.title = 'Secure payment';
+      frame.allow = 'payment';
+      frame.src = CHECKOUT;
+      frame.addEventListener('load', () => layer.querySelector('.pay-wait').hidden = true);
+      layer.prepend(frame);
+    }
+    layer.classList.add('open');
+    document.documentElement.style.overflow = 'hidden';
+    document.getElementById('pay-x').focus();
+  }
+  function close() {
+    layer.classList.remove('open');
+    document.documentElement.style.overflow = '';
+    if (opener) opener.focus();
+  }
+  document.addEventListener('click', ev => { const b = ev.target.closest('[data-pay]'); if (b) open({ currentTarget: b }); });
+  document.getElementById('pay-x').addEventListener('click', close);
+  addEventListener('keydown', ev => { if (ev.key === 'Escape' && layer.classList.contains('open')) close(); });
+  // WeTravel's own close button inside the checkout tells the page it is done
+  addEventListener('message', ev => { if (ev.origin.endsWith('wetravel.to') || ev.origin.endsWith('wetravel.com')) { if (ev.data === 'wtrvlCheckoutClosed') close(); } });
+  // the corner button steps aside while the deposit card itself is on screen
+  const card = document.getElementById('pay');
+  if (card) new IntersectionObserver(list => list.forEach(x => fab.classList.toggle('away', x.isIntersecting)), { threshold: 0.4 }).observe(card);
+})();
+</script>
+</body>
+</html>
